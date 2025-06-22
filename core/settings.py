@@ -17,7 +17,7 @@ SECRET_KEY = "django-insecure-removed-from-history"
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = [os.getenv("ALLOWED_HOSTS"), "127.0.0.1", "192.168.100.181"]
+ALLOWED_HOSTS = [os.getenv("ALLOWED_HOSTS"), "127.0.0.1", "127.0.0.2"]
 
 
 # Application definitions
