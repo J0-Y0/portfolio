@@ -6,7 +6,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Yosef Emyayu - Senior Web Developer Portfolio" />
+    {% block meta %}
+      {% with desc="Yosef Emyayu - Senior Web Developer Portfolio" %}
+      <meta name="description" content="{% block description %}{{ desc }}{% endblock %}" />
+      <link rel="canonical" href="{{ request.build_absolute_uri }}" />
+      <meta property="og:type" content="{% block og_type %}website{% endblock %}" />
+      <meta property="og:site_name" content="Yosef Emyayu" />
+      <meta property="og:title" content="{% block og_title %}Yosef Emyayu | Senior Web Developer{% endblock %}" />
+      <meta property="og:description" content="{% block og_description %}{{ desc }}{% endblock %}" />
+      <meta property="og:url" content="{{ request.build_absolute_uri }}" />
+      <meta property="og:image" content="{% block og_image %}{{ request.scheme }}://{{ request.get_host }}{% static 'img/my_pic.png' %}{% endblock %}" />
+      <meta name="twitter:card" content="summary_large_image" />
+      {% endwith %}
+    {% endblock %}
 
     <!-- Preload critical resources -->
     <link rel="preload" href="{% static 'css/dist/styles.css' %}" as="style" />
@@ -38,7 +50,7 @@
     <link href="{% static 'fontawesomefree/css/brands.css' %}" rel="stylesheet" media="print" onload="this.media='all'" />
 
     <link rel="shortcut icon" href="{% static 'img/logo_2.png' %}" type="image/x-icon" />
-    <title>Yosef Emyayu | Senior Web Developer</title>
+    <title>{% block title %}Yosef Emyayu | Senior Web Developer{% endblock %}</title>
     {% tailwind_css %}
 
     <script>

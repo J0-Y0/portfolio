@@ -137,7 +137,6 @@ class Project(models.Model):
             
             self.feature = formatted_feature
 
-        super().save(*args, **kwargs)
         return super().save(*args, **kwargs)
 
     def __str__(self):

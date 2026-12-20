@@ -60,26 +60,52 @@ venv\Scripts\activate     # Windows
 pip install -r requirements.txt
 ```
 
-4. **Set up Tailwind CSS** (if needed):
+4. **Create your `.env`** from the template, and set `DJANGO_DEBUG=true` for local work:
+```bash
+cp .env.example .env
+python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
+# paste the output into DJANGO_SECRET_KEY in .env
+```
+
+5. **Build the Tailwind CSS**:
 ```bash
 python manage.py tailwind install
 python manage.py tailwind build
 ```
 
-5. **Initialize your database**:
+6. **Initialize your database**:
 ```bash
 python manage.py migrate
 ```
 
-6. **Create your admin account**:
+7. **Create your admin account**:
 ```bash
 python manage.py createsuperuser
 ```
 
-7. **Launch the development server**:
+8. **Launch the development server**:
 ```bash
 python manage.py runserver
 ```
+
+9. **Run the tests**:
+```bash
+python manage.py test portfolio_app
+```
+
+## Deploying
+
+The site reads its settings from environment variables (see `.env.example`). On the server:
+
+1. Set `DJANGO_DEBUG=false`, a new `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and, for https, `DJANGO_CSRF_TRUSTED_ORIGINS`.
+2. Build the CSS (step 5 above), then collect static files. WhiteNoise serves them:
+   ```bash
+   python manage.py collectstatic --noinput
+   python manage.py migrate
+   ```
+3. Run with a WSGI server, for example `gunicorn core.wsgi` (Linux) or `waitress-serve core.wsgi:application` (Windows).
+4. Uploaded files in `media/` are served by Django by default (`DJANGO_SERVE_MEDIA=true`). If nginx or another web server serves `media/`, set it to `false`.
+5. Back up `db.sqlite3` and `media/`. The database is not in git, and neither are files uploaded through the admin.
 
 ## Bringing Your Portfolio to Life
 

@@ -2,6 +2,13 @@
 
 {% load static %}
 
+{% block title %}{{ project.title }} | Yosef Emyayu{% endblock %}
+{% block description %}{{ project.short_description|striptags|truncatechars:160 }}{% endblock %}
+{% block og_type %}article{% endblock %}
+{% block og_title %}{{ project.title }} | Yosef Emyayu{% endblock %}
+{% block og_description %}{{ project.short_description|striptags|truncatechars:200 }}{% endblock %}
+{% block og_image %}{% with first=project.images.all|first %}{% if first and first.image_list %}{{ request.scheme }}://{{ request.get_host }}{{ first.image_list.url }}{% else %}{{ request.scheme }}://{{ request.get_host }}{% static 'img/my_pic.png' %}{% endif %}{% endwith %}{% endblock %}
+
 {% block content %}
   <div id="project-detail" class="flex flex-col lg:flex-row min-h-screen w-full bg-bg-100 dark:bg-dark-background">
     <!-- Side Menu -->

@@ -1,17 +1,34 @@
-from django.shortcuts import render
-from django.http import JsonResponse
+import logging
+import os
+
+from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 from django.core.validators import validate_email
-from .models import Inbox
-from .models import *
+from django.db import IntegrityError
+from django.db.models import Prefetch
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404, render
+from django.utils.text import slugify
+
+from .models import (
+    Certifications,
+    Education,
+    Experience,
+    Inbox,
+    Profile,
+    Project,
+    Resume,
+    Skill,
+    SocialLink,
+    Tag,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def get_common_context():
-    """
-    A helper function to prepare the common context for all pages.
-    """
-
+    """Context shared by every page."""
     return {
         "profile": Profile.objects.first(),
         "skills": Skill.objects.all(),
@@ -19,119 +36,108 @@ def get_common_context():
         "educations": Education.objects.all(),
         "certifications": Certifications.objects.all(),
         "experiences": Experience.objects.order_by("-start_date"),
-        "tags": Tag.objects.exclude(skills__isnull=True),
+        "tags": Tag.objects.exclude(skills__isnull=True)
+        .distinct()
+        .prefetch_related(Prefetch("skills", queryset=Skill.objects.all())),
     }
 
 
-def landing(request):
-
-    context = get_common_context()
-    return render(request, "pages/landing.html", context)
+def _projects():
+    return Project.objects.prefetch_related("images", "tags", "skills_used")
 
 
 def home(request):
-    projects = Project.objects.all()
-
-    context = {**get_common_context(), "projects": projects}
+    context = {**get_common_context(), "projects": _projects()}
     return render(request, "index.html", context)
 
 
 def project_detail(request, slug):
-
-    project = Project.objects.filter(slug=slug).first()
-
+    project = get_object_or_404(_projects(), slug=slug)
     context = {**get_common_context(), "project": project}
-    #
-    # context.update({"project_slug": slug})  # Add slug-specific context if needed
     return render(request, "pages/project_detail.html", context)
 
 
-def contact(request):
+def _client_ip(request):
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    return forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR", "")
 
+
+def _rate_limited(request):
+    """True when this IP has sent CONTACT_RATE_LIMIT messages in the current window."""
+    key = f"contact-rate:{_client_ip(request)}"
+    cache.add(key, 0, settings.CONTACT_RATE_WINDOW_SECONDS)
+    try:
+        count = cache.incr(key)
+    except ValueError:  # expired between add and incr
+        cache.set(key, 1, settings.CONTACT_RATE_WINDOW_SECONDS)
+        count = 1
+    return count > settings.CONTACT_RATE_LIMIT
+
+
+def contact(request):
     context = {
         "error": "",
         "success": "",
         "form_data": {},  # To preserve user input
     }
+    success_trigger = ""
 
     if request.method == "POST":
-        email = request.POST.get("email")
-        message = request.POST.get("message")
-        success_trigger = ""
+        email = (request.POST.get("email") or "").strip()
+        message = (request.POST.get("message") or "").strip()
 
         # Preserve input data in case of errors
         context["form_data"] = {"email": email, "message": message}
 
         if not email or not message:
             context["error"] = "Email and message cannot be empty."
+        elif len(message) > 500:
+            context["error"] = "Please keep your message under 500 characters."
+        elif _rate_limited(request):
+            context["error"] = "You have sent several messages already. Please try again later."
         else:
             try:
                 validate_email(email)
-                inbox = Inbox.objects.create(sender_email=email, message=message)
+                inbox = Inbox.objects.create(sender_email=email[:100], message=message)
                 success_trigger = "success"
-
                 context["form_data"] = {}
                 context["delivery_time"] = inbox.delivered_time
             except ValidationError:
                 context["error"] = "Invalid email format."
-            except IntegrityError as e:
-                if "UNIQUE constraint" in str(e):
-                    context["error"] = (
-                        "It looks like you've already sent a message. Thank you!"
-                    )
-                else:
-                    context["error"] = f"Database error: {e}"
+            except IntegrityError:
+                context["error"] = "It looks like you've already sent this message. Thank you!"
             except Exception:
-                context["error"] = "An error occurred while saving the message."
+                logger.exception("Contact form message could not be saved")
+                context["error"] = "Your message could not be sent. Please try again later."
 
     response = render(request, "partials/contact-form-content.html", context)
-    response["HX-trigger"] = success_trigger
+    response["HX-Trigger"] = success_trigger
     return response
 
 
-# views.py
-from django.http import FileResponse, Http404
-from django.shortcuts import get_object_or_404
-from django.utils.text import slugify
-from .models import Resume
-import os
+CONTENT_TYPES = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+}
 
 
 def download_latest_resume(request):
-    try:
-        # Get the most recent resume
-        resume = get_object_or_404(Resume.objects.order_by("-created_at"))
+    resume = Resume.objects.order_by("-created_at").first()
+    if not resume or not resume.resume or not os.path.exists(resume.resume.path):
+        raise Http404("Resume not available")
 
-        # Verify file exists
-        if not resume.resume or not os.path.exists(resume.resume.path):
-            raise Http404("Resume file not found on server")
+    name, ext = os.path.splitext(os.path.basename(resume.resume.name))
+    response = FileResponse(
+        resume.resume.open("rb"),
+        as_attachment=True,
+        filename=f"resume_{slugify(name)}{ext}",
+    )
+    response["Content-Type"] = CONTENT_TYPES.get(ext.lower(), "application/octet-stream")
+    return response
 
-        # Generate a clean filename
-        original_name = os.path.basename(resume.resume.name)
-        name, ext = os.path.splitext(original_name)
-        clean_name = slugify(name) + ext
 
-        # Create response
-        response = FileResponse(
-            resume.resume.open("rb"),
-            as_attachment=True,
-            filename=f"resume_{clean_name}",
-        )
-
-        # Set appropriate content type
-        content_types = {
-            ".pdf": "application/pdf",
-            ".doc": "application/msword",
-            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            ".txt": "text/plain",
-        }
-        response["Content-Type"] = content_types.get(
-            ext.lower(), "application/octet-stream"
-        )
-
-        return response
-
-    except Exception as e:
-        # Log error to your error tracking system
-        # logger.error(f"Resume download failed: {str(e)}")
-        raise Http404("Could not process your download request")
+def robots_txt(request):
+    lines = ["User-agent: *", "Disallow: /admin/", "Disallow: /contact/"]
+    return HttpResponse("\n".join(lines) + "\n", content_type="text/plain")
